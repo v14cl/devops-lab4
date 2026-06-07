@@ -1,0 +1,52 @@
+---
+- name: Install PostgreSQL and related packages
+  apt:
+    name:
+      - postgresql
+      - postgresql-contrib
+      - python3-psycopg2
+    state: present
+
+- name: Set PostgreSQL to listen on the db VM address
+  lineinfile:
+    path: "{{ postgresql_conf_dir }}/postgresql.conf"
+    regexp: "^#?listen_addresses\\s*="
+    line: "listen_addresses = '{{ db_host }}'"
+  notify: Restart PostgreSQL
+
+- name: Allow PostgreSQL access only from the worker VM
+  blockinfile:
+    path: "{{ postgresql_conf_dir }}/pg_hba.conf"
+    marker: "# {mark} ANSIBLE MANAGED LAB APP ACCESS"
+    block: |
+      host    {{ db_name }}    {{ db_user }}    {{ worker_host }}/32    scram-sha-256
+  notify: Restart PostgreSQL
+
+- name: Ensure PostgreSQL service is running and enabled
+  systemd_service:
+    name: postgresql
+    state: started
+    enabled: yes
+
+- name: Create PostgreSQL application user
+  postgresql_user:
+    name: "{{ db_user }}"
+    password: "{{ db_password }}"
+    state: present
+  no_log: true
+  become_user: postgres
+
+- name: Create PostgreSQL database
+  postgresql_db:
+    name: "{{ db_name }}"
+    owner: "{{ db_user }}"
+    state: present
+  become_user: postgres
+
+- name: Grant database privileges to application user
+  postgresql_privs:
+    db: "{{ db_name }}"
+    privs: ALL
+    type: database
+    roles: "{{ db_user }}"
+  become_user: postgres

@@ -1,0 +1,5 @@
+---
+- name: Restart PostgreSQL
+  systemd_service:
+    name: postgresql
+    state: restarted
