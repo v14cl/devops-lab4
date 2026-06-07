@@ -1,0 +1,136 @@
+---
+- name: Publish .NET application locally
+  delegate_to: localhost
+  become: false
+  ansible.builtin.command:
+  # Використання command зумовлено тим, що Ansible не має вбудованого декларативного модуля для компіляції .NET-додатків
+    chdir: "{{ playbook_dir }}/../src/mywebapp/"
+    cmd: "dotnet publish -c Release -o {{ playbook_dir }}/../src/mywebapp/bin/Release/{{ app_target_framework }}/publish"
+  changed_when: false
+
+- name: Install packages required for Microsoft apt repository
+  apt:
+    name:
+      - ca-certificates
+    state: present
+    update_cache: yes
+
+- name: Download Microsoft package signing key
+  get_url:
+    url: https://packages.microsoft.com/keys/microsoft.asc
+    dest: /usr/share/keyrings/microsoft.asc
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Add Microsoft package repository for Ubuntu 24.04
+  apt_repository:
+    repo: "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.asc] https://packages.microsoft.com/ubuntu/24.04/prod noble main"
+    filename: microsoft-prod
+    state: present
+    update_cache: yes
+
+- name: Install .NET Runtime and Nginx
+  apt:
+    name:
+      - "{{ app_runtime_package }}"
+      - nginx
+    state: present
+    update_cache: yes
+
+- name: Create app user for running the web application
+  user:
+    name: "{{ app_user }}"
+    shell: /usr/sbin/nologin
+    system: yes
+    create_home: no
+
+- name: Create operator user
+  user:
+    name: "{{ operator_user }}"
+    shell: /bin/bash
+    password: "{{ '12345678' | password_hash('sha512', 'somesalt') }}"
+    state: present
+
+- name: Configure sudoers for operator user (passwordless for specific commands)
+  copy:
+    content: |
+      {{ operator_user }} ALL=(ALL) NOPASSWD: /usr/bin/systemctl start {{ app_name }}, /usr/bin/systemctl stop {{ app_name }}, /usr/bin/systemctl restart {{ app_name }}, /usr/bin/systemctl status {{ app_name }}, /usr/bin/systemctl reload nginx
+    dest: "/etc/sudoers.d/{{ operator_user }}"
+    mode: '0440'
+    validate: '/usr/sbin/visudo -cf %s'
+
+- name: Create necessary directories for the web application
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: '0755'
+  loop:
+    - "{{ app_deploy_dir }}"
+    - "{{ app_config_dir }}"
+
+- name: Generate application config file from template
+  template:
+    src: config.json.j2
+    dest: "{{ app_config_path }}"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: '0600'
+  notify: Restart mywebapp
+
+- name: Copy published application files
+  copy:
+    src: "../src/mywebapp/bin/Release/{{ app_target_framework }}/publish/"
+    dest: "{{ app_deploy_dir }}/"
+    owner: "{{ app_user }}"
+    group: "{{ app_user }}"
+    mode: '0755'
+  notify: Restart mywebapp
+
+- name: Generate systemd service for .NET Web App
+  template:
+    src: mywebapp.service.j2
+    dest: "/etc/systemd/system/{{ app_name }}.service"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd
+    - Restart mywebapp
+
+- name: Ensure the application service is enabled and running
+  systemd_service:
+    name: "{{ app_name }}"
+    state: started
+    enabled: yes
+    daemon_reload: yes
+
+- name: Configure Nginx Reverse Proxy
+  template:
+    src: nginx.conf.j2
+    dest: "/etc/nginx/sites-available/{{ app_name }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload Nginx
+
+- name: Activate Nginx configuration by creating a symbolic link
+  file:
+    src: "/etc/nginx/sites-available/{{ app_name }}"
+    dest: "/etc/nginx/sites-enabled/{{ app_name }}"
+    state: link
+  notify: Reload Nginx
+
+- name: Delete default Nginx configuration to avoid conflicts
+  file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: Reload Nginx
+
+- name: Ensure Nginx service is enabled and running
+  systemd_service:
+    name: nginx
+    state: started
+    enabled: yes
