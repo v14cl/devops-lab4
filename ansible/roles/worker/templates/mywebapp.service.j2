@@ -1,0 +1,19 @@
+[Unit]
+Description={{ app_name }} ASP.NET application
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+WorkingDirectory={{ app_deploy_dir }}
+ExecStart=/usr/bin/dotnet {{ app_deploy_dir }}/{{ app_name }}.dll
+Restart=always
+RestartSec=10
+KillSignal=SIGINT
+SyslogIdentifier={{ app_name }}
+User={{ app_user }}
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://127.0.0.1:{{ app_port }}
+Environment=DOTNET_PRINT_TELEMETRY_MESSAGE=false
+
+[Install]
+WantedBy=multi-user.target
