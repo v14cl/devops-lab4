@@ -1,0 +1,14 @@
+---
+- name: Reload systemd
+  systemd_service:
+    daemon_reload: yes
+
+- name: Restart mywebapp
+  systemd_service:
+    name: "{{ app_name }}"
+    state: restarted
+
+- name: Reload Nginx
+  systemd_service:
+    name: nginx
+    state: reloaded
