@@ -1,0 +1,21 @@
+---
+variant_number: 3
+
+app_name: mywebapp
+app_user: app
+operator_user: operator
+app_port: 8000
+app_deploy_dir: /var/www/mywebapp
+app_config_dir: /etc/mywebapp
+app_config_path: /etc/mywebapp/config.json
+app_target_framework: net10.0
+app_runtime_package: aspnetcore-runtime-10.0
+
+postgresql_version: "16"
+postgresql_conf_dir: "/etc/postgresql/{{ postgresql_version }}/main"
+db_host: "{{ hostvars[groups['db'][0]].ansible_host }}"
+db_port: 5432
+db_name: mywebappdb
+db_user: mywebapp
+db_password: mywebapp_secure_password
+worker_host: "{{ hostvars[groups['workers'][0]].ansible_host }}"
